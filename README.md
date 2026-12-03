@@ -128,6 +128,27 @@ qayta obuna bo'lsa — yana ishlaydi. Chiqib ketishni **darhol** sezishi uchun
 botni majburiy kanalga **admin** qilib qo'ying (aks holda 5 daqiqagacha
 kechikish bilan aniqlanadi).
 
+### Eski postlarni o'girish
+
+Bot kanal tarixini o'qiy olmaydi, shuning uchun eski postni kanaldan **botga
+forward** qiling — bot uni kanalning o'zida tanlangan yozuvga o'girib (va imlo
+yoqilgan bo'lsa tuzatib) qo'yadi. Bir nechta postni birdaniga forward qilsa ham
+bo'ladi.
+
+### ✍️ Imlo tuzatish (faqat operator kanallari)
+
+`ADMIN_IDS`dagi operator qo'shgan kanallarda **📢 Kanalim → kanal → ✍️ Imlo
+tuzatish** tugmasi chiqadi. Yoqilsa, har bir post (qaysi tilda bo'lsa ham)
+Claude API orqali imlo, tinish belgilari, gap boshidagi katta harf va bo'sh joy
+xatolaridan tozalanadi, keyin tanlangan yozuvga o'giriladi.
+
+- Railway Variables: `ANTHROPIC_API_KEY` (majburiy), `SPELL_MODEL`
+  (ixtiyoriy, standart `claude-haiku-5-5`).
+- AI javobi shubhali bo'lsa (HTML teglar, havola, @mention, #hashtag o'zgargan
+  yoki matn keskin qisqargan/uzaygan) — post **o'zgarishsiz** qoladi.
+- Oddiy foydalanuvchilar kanallarida bu funksiya ishlamaydi (API xarajati sizga
+  tushmasligi uchun).
+
 ## 9. Buyruqlar
 
 - `/start` yoki `/help` — botni tanishtirish va qo'llanma

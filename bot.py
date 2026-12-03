@@ -26,6 +26,7 @@ from aiogram.types import (
 )
 
 import db
+import spell
 from config import BOT_TOKEN, LEGACY_CHANNEL_ID, OPERATOR_IDS, REQUIRED_CHANNEL
 from transliterate import TRANSLIT_MODES, has_new_letters, transliterate
 
@@ -190,6 +191,12 @@ def translit_keyboard(channel_id: int, back: bool = True) -> InlineKeyboardMarku
         )]
         for key, (name, _fn) in TRANSLIT_MODES.items()
     ]
+    if db.get_channel_owner(channel_id) in OPERATOR_IDS:
+        on = db.get_spellcheck(channel_id)
+        rows.append([InlineKeyboardButton(
+            text=f"✍️ Imlo tuzatish: {'✅ yoniq' if on else '❌ o‘chiq'}",
+            callback_data=f"spell:{channel_id}",
+        )])
     if back:
         rows.append([InlineKeyboardButton(text="⬅️ Kanallarim", callback_data="chmenu")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
@@ -201,6 +208,8 @@ def channel_menu(owner_id: int) -> "tuple[str, InlineKeyboardMarkup]":
     rows = []
     for channel_id, title in channels:
         mode_name = TRANSLIT_MODES.get(db.get_translit_mode(channel_id), ("?",))[0]
+        if spell_enabled(channel_id):
+            mode_name += " + ✍️"
         rows.append([InlineKeyboardButton(
             text=f"{title} — {mode_name}", callback_data=f"trlch:{channel_id}",
         )])
@@ -210,7 +219,9 @@ def channel_menu(owner_id: int) -> "tuple[str, InlineKeyboardMarkup]":
             "📢 <b>Kanallaringiz</b>\n\n"
             "Kanalni bosing va yozuvni tanlang — o'sha kanalga tashlangan har bir yangi "
             "post avtomatik o'giriladi.\n\n"
-            "Yangi kanal qo'shish uchun «➕ Kanalga qo'shish» ni bosing."
+            "Yangi kanal qo'shish uchun «➕ Kanalga qo'shish» ni bosing.\n\n"
+            "♻️ <b>Eski postlar:</b> kanaldagi eski postni shu botga forward qiling — "
+            "bot uni kanalning o'zida o'girib (tuzatib) qo'yadi."
         )
     else:
         text = (
@@ -221,6 +232,23 @@ def channel_menu(owner_id: int) -> "tuple[str, InlineKeyboardMarkup]":
             "Shundan keyin kanalga tashlangan har bir yangi post avtomatik o'giriladi."
         )
     return text, InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def spell_enabled(channel_id: int) -> bool:
+    """Imlo tuzatish faqat operator (ADMIN_IDS) kanallarida va API kalit bo'lsa ishlaydi."""
+    return (
+        spell.ENABLED
+        and db.get_spellcheck(channel_id)
+        and db.get_channel_owner(channel_id) in OPERATOR_IDS
+    )
+
+
+async def fix_spelling(channel_id: int, html_text: str) -> str:
+    """Imlo yoqilgan bo'lsa tuzatilgan matn, aks holda (yoki xatoda) asl matn."""
+    if not html_text.strip() or not spell_enabled(channel_id):
+        return html_text
+    fixed = await spell.fix(html_text)
+    return fixed if fixed is not None else html_text
 
 
 async def _owned_channel(callback: CallbackQuery, part: int = 1):
@@ -863,6 +891,88 @@ async def cb_set_translit_mode(callback: CallbackQuery):
     )
 
 
+@dp.callback_query(F.data.startswith("spell:"))
+async def cb_toggle_spell(callback: CallbackQuery):
+    if not await require_subscription_callback(callback):
+        return
+    owned = await _owned_channel(callback)
+    if not owned:
+        return
+    channel_id, _title = owned
+    if callback.from_user.id not in OPERATOR_IDS:
+        await callback.answer("Imlo tuzatish faqat bot admini uchun.", show_alert=True)
+        return
+    if not spell.ENABLED:
+        await callback.answer(
+            "Railway Variables'ga ANTHROPIC_API_KEY qo'shilmagan.", show_alert=True
+        )
+        return
+    on = not db.get_spellcheck(channel_id)
+    db.set_spellcheck(channel_id, on)
+    await callback.answer("✍️ Imlo tuzatish yoqildi" if on else "Imlo tuzatish o'chirildi")
+    await callback.message.edit_reply_markup(reply_markup=translit_keyboard(channel_id))
+
+
+# ---------- Eski postlar: kanaldan botga forward qilinganda o'girish ----------
+
+@dp.message(F.chat.type == "private", F.forward_origin.type == "channel")
+async def on_forwarded_post(message: Message):
+    if not await require_subscription_message(message):
+        return
+    origin = message.forward_origin
+    channel_id, post_id = origin.chat.id, origin.message_id
+    title = esc(origin.chat.title or channel_id)
+
+    if db.get_channel_owner(channel_id) != message.from_user.id or not db.is_active(channel_id):
+        await message.reply(
+            f"«{title}» kanali sizga tegishli emas yoki bot u yerda admin emas.\n"
+            "Avval «📢 Kanalim» → «➕ Kanalga qo'shish» orqali kanalni ulang."
+        )
+        return
+    if not await _owner_allowed(channel_id):
+        return
+
+    mode = db.get_translit_mode(channel_id)
+    if mode == "off" and not spell_enabled(channel_id):
+        await message.reply(
+            f"«{title}» uchun yozuv tanlanmagan. «📢 Kanalim» → kanal nomi orqali tanlang."
+        )
+        return
+
+    base = message.html_text or ""
+    if not base.strip():
+        await message.reply("Bu postda matn yo'q — o'zgartiradigan narsa yo'q.")
+        return
+
+    new_text = transliterate(await fix_spelling(channel_id, base), mode)
+    if new_text == base:
+        await message.reply("✔️ Bu post allaqachon to'g'ri — o'zgartirish kerak emas.")
+        return
+
+    if message.text is not None:
+        if plain_len(new_text) > MAX_MESSAGE_LEN:
+            await message.reply("Post juda uzun bo'lib qoldi — o'zgartirilmadi.")
+            return
+        err = await _edit_text(
+            channel_id, post_id, new_text,
+            link_preview_options=getattr(message, "link_preview_options", None),
+        )
+    else:
+        if plain_len(new_text) > MAX_CAPTION_LEN:
+            await message.reply("Izoh juda uzun bo'lib qoldi — o'zgartirilmadi.")
+            return
+        err = await _edit_caption(channel_id, post_id, new_text)
+
+    if err is None:
+        db.log_caption_applied(channel_id)
+        await message.reply("✅ Kanaldagi post yangilandi.")
+    else:
+        await message.reply(
+            f"⚠️ O'zgartirib bo'lmadi: <code>{esc(err)}</code>\n"
+            "Botda \"Xabarlarni tahrirlash\" huquqi borligini tekshiring."
+        )
+
+
 # ---------- Botga to'g'ridan-to'g'ri yozilgan matnni o'girish ----------
 
 _LATIN_LETTER_RE = re.compile(r"[A-Za-z]")
@@ -1154,14 +1264,14 @@ async def apply_text_post(message: Message) -> None:
     if db.get_paused(chat_id) or not db.is_active(chat_id):
         return
     mode = db.get_translit_mode(chat_id)
-    if mode == "off":
+    if mode == "off" and not spell_enabled(chat_id):
         return
     if not await _owner_allowed(chat_id):
         return
 
     base = message.html_text or ""
     source = SKIP_TAG_RE.sub("", base).strip() if SKIP_TAG_RE.search(base) else base
-    new_text = transliterate(source, mode)
+    new_text = transliterate(await fix_spelling(chat_id, source), mode)
     if new_text == base or not new_text.strip():
         return
     if plain_len(new_text) > MAX_MESSAGE_LEN:
@@ -1196,6 +1306,7 @@ async def apply_caption(chat_id: int, message_id: int, base_html: str, caption_r
         return
 
     mode = db.get_translit_mode(chat_id)
+    base_html = await fix_spelling(chat_id, base_html)
 
     # #izohsiz — izoh qo'shilmaydi, faqat belgining o'zi o'chiriladi
     if SKIP_TAG_RE.search(base_html):
@@ -1255,13 +1366,13 @@ async def apply_convert_only(chat_id: int, message_id: int, base_html: str) -> N
     if db.get_paused(chat_id) or not db.is_active(chat_id):
         return
     mode = db.get_translit_mode(chat_id)
-    if mode == "off":
+    if mode == "off" and not spell_enabled(chat_id):
         return
     if not await _owner_allowed(chat_id):
         return
 
     source = SKIP_TAG_RE.sub("", base_html).strip() if SKIP_TAG_RE.search(base_html) else base_html
-    new_caption = transliterate(source, mode)
+    new_caption = transliterate(await fix_spelling(chat_id, source), mode)
     if new_caption == base_html:
         return
     if plain_len(new_caption) > MAX_CAPTION_LEN:

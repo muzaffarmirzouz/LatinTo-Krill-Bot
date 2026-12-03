@@ -99,6 +99,8 @@ def init_db() -> None:
             cur.execute("ALTER TABLE channels ADD COLUMN paused INTEGER DEFAULT 0")
         if not _column_exists(cur, "channels", "caption_pos"):
             cur.execute("ALTER TABLE channels ADD COLUMN caption_pos TEXT DEFAULT 'after'")
+        if not _column_exists(cur, "channels", "spellcheck"):
+            cur.execute("ALTER TABLE channels ADD COLUMN spellcheck INTEGER DEFAULT 0")
 
         # Botdan foydalangan hamma shaxsiy chat foydalanuvchilari (statistika uchun)
         cur.execute(
@@ -250,6 +252,22 @@ def set_paused(channel_id: int, paused: bool) -> None:
         conn.execute(
             "UPDATE channels SET paused = ? WHERE channel_id = ?",
             (1 if paused else 0, channel_id),
+        )
+
+
+def get_spellcheck(channel_id: int) -> bool:
+    with _conn() as conn:
+        row = conn.execute(
+            "SELECT COALESCE(spellcheck, 0) FROM channels WHERE channel_id = ?", (channel_id,)
+        ).fetchone()
+    return bool(row and row[0])
+
+
+def set_spellcheck(channel_id: int, on: bool) -> None:
+    with _conn() as conn:
+        conn.execute(
+            "UPDATE channels SET spellcheck = ? WHERE channel_id = ?",
+            (1 if on else 0, channel_id),
         )
 
 
