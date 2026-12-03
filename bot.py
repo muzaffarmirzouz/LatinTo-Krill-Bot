@@ -80,6 +80,7 @@ BTN_NEW = "✨ Yangi alifbo"
 BTN_N2C = "✨ Yangi → Kirill"
 BTN_N2L = "✨ Yangi → Lotin"
 BTN_AUTO = "🔄 Avto"
+BTN_CHANNELS = "📢 Kanalim"
 USER_MODE_BUTTONS = {
     BTN_L2C: "l2c", BTN_C2L: "c2l", BTN_NEW: "new",
     BTN_N2C: "n2c", BTN_N2L: "n2l", BTN_AUTO: "auto",
@@ -89,6 +90,7 @@ MENU_KB = ReplyKeyboardMarkup(
         [KeyboardButton(text=BTN_L2C), KeyboardButton(text=BTN_C2L)],
         [KeyboardButton(text=BTN_NEW), KeyboardButton(text=BTN_N2C)],
         [KeyboardButton(text=BTN_N2L), KeyboardButton(text=BTN_AUTO)],
+        [KeyboardButton(text=BTN_CHANNELS)],
     ],
     resize_keyboard=True,
     input_field_placeholder="Matn yuboring…",
@@ -137,9 +139,10 @@ WELCOME_TEXT = (
     "Buyruqlar: /lotin_kirill, /kirill_lotin, /yangi_alifbo, /yangi_kirill, /yangi_lotin, /avto\n"
     "📷 Matnli <b>rasm</b>, <b>PDF</b> yoki <b>.txt</b> fayl yuborsangiz ham, matnni o'qib, "
     "tanlangan rejimda o'girib beraman.\n\n"
-    "Kanalda yangi alifbo uchun /translit orqali <b>Yangi alifbo</b> rejimini tanlang — "
-    "kanalga tashlangan har bir yangi post (kirillcha ham, eski lotincha ham; matnli, "
-    "rasm, video yoki albom; izohli yoki izohsiz) avtomatik yangi harflarga o'zgaradi."
+    "<b>📢 Kanal uchun avtomatik o'girish:</b>\n"
+    "«📢 Kanalim» tugmasini bosing → «➕ Kanalga qo'shish» → kanalingizni tanlang → "
+    "yozuvni tanlang (masalan <b>Lotin → Kirill</b>). Shundan keyin kanalga tashlangan "
+    "har bir yangi post (matnli, rasm, video, albom) avtomatik o'giriladi."
 )
 
 
@@ -168,6 +171,56 @@ async def _no_channels_message(message: Message) -> None:
         "<b>\"Xabarlarni tahrirlash\" (Edit Messages)</b> huquqini yoqing — "
         "shundan keyin bu yerga avtomatik qo'shiladi."
     )
+
+
+BOT_USERNAME = ""  # main() da to'ldiriladi
+
+
+def add_to_channel_url() -> str:
+    """Botni kanalga kerakli huquqlar bilan admin qilib qo'shish havolasi."""
+    return f"https://t.me/{BOT_USERNAME}?startchannel&admin=post_messages+edit_messages"
+
+
+def translit_keyboard(channel_id: int, back: bool = True) -> InlineKeyboardMarkup:
+    current = db.get_translit_mode(channel_id)
+    rows = [
+        [InlineKeyboardButton(
+            text=("✅ " if key == current else "") + name,
+            callback_data=f"trlmode:{channel_id}:{key}",
+        )]
+        for key, (name, _fn) in TRANSLIT_MODES.items()
+    ]
+    if back:
+        rows.append([InlineKeyboardButton(text="⬅️ Kanallarim", callback_data="chmenu")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def channel_menu(owner_id: int) -> "tuple[str, InlineKeyboardMarkup]":
+    """«📢 Kanalim» bo'limi: kanallar ro'yxati + yangi kanal qo'shish."""
+    channels = db.list_channels_for_owner(owner_id)
+    rows = []
+    for channel_id, title in channels:
+        mode_name = TRANSLIT_MODES.get(db.get_translit_mode(channel_id), ("?",))[0]
+        rows.append([InlineKeyboardButton(
+            text=f"{title} — {mode_name}", callback_data=f"trlch:{channel_id}",
+        )])
+    rows.append([InlineKeyboardButton(text="➕ Kanalga qo'shish", url=add_to_channel_url())])
+    if channels:
+        text = (
+            "📢 <b>Kanallaringiz</b>\n\n"
+            "Kanalni bosing va yozuvni tanlang — o'sha kanalga tashlangan har bir yangi "
+            "post avtomatik o'giriladi.\n\n"
+            "Yangi kanal qo'shish uchun «➕ Kanalga qo'shish» ni bosing."
+        )
+    else:
+        text = (
+            "📢 <b>Kanal uchun avtomatik o'girish</b>\n\n"
+            "1. «➕ Kanalga qo'shish» tugmasini bosing va kanalingizni tanlang.\n"
+            "2. <b>\"Xabarlarni tahrirlash\"</b> huquqi yoniq turganini tekshirib, tasdiqlang.\n"
+            "3. Bot sizga yozadi — kanal uchun yozuvni tanlaysiz (masalan Lotin → Kirill).\n\n"
+            "Shundan keyin kanalga tashlangan har bir yangi post avtomatik o'giriladi."
+        )
+    return text, InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 async def _owned_channel(callback: CallbackQuery, part: int = 1):
@@ -214,7 +267,7 @@ SUBSCRIBE_KEYBOARD = InlineKeyboardMarkup(
 
 
 _sub_cache: dict[int, tuple[bool, float]] = {}
-SUB_TTL_YES = 600  # obuna bo'lganlar 10 daqiqa eslab qolinadi (Telegram'ga har safar so'ramaymiz)
+SUB_TTL_YES = 300  # obuna bo'lganlar 5 daqiqa eslab qolinadi (Telegram'ga har safar so'ramaymiz)
 SUB_TTL_NO = 30    # obuna bo'lmaganlar 30 soniya — obuna bo'lsa tez aniqlansin
 
 
@@ -285,6 +338,26 @@ async def require_subscription_callback(callback: CallbackQuery) -> bool:
     return False
 
 
+@dp.chat_member()
+async def on_required_channel_member(update: ChatMemberUpdated):
+    """Majburiy kanalga kimdir obuna bo'lsa/chiqib ketsa — keshni darhol yangilaymiz,
+    shunda chiqib ketgan odamning kanallarida bot shu zahoti to'xtaydi.
+    (Bot majburiy kanalda ADMIN bo'lsagina Telegram bu xabarni yuboradi.)"""
+    chat = update.chat
+    req = REQUIRED_CHANNEL.lstrip("@").lower()
+    if not ((chat.username or "").lower() == req or str(chat.id) == REQUIRED_CHANNEL):
+        return
+    user = update.new_chat_member.user
+    member = update.new_chat_member
+    ok = bool(
+        member.status in ("creator", "administrator", "member")
+        or getattr(member, "is_member", False)
+    )
+    _sub_cache[user.id] = (ok, time.monotonic())
+    if not ok:
+        logging.info("user_id=%s majburiy kanaldan chiqdi.", user.id)
+
+
 @dp.callback_query(F.data == "check_sub")
 async def cb_check_sub(callback: CallbackQuery):
     if await _is_subscribed(callback.from_user.id, fresh=True) is False:
@@ -329,10 +402,10 @@ async def on_my_chat_member(update: ChatMemberUpdated):
         can_edit = getattr(update.new_chat_member, "can_edit_messages", False)
         if can_edit:
             text = (
-                f"✅ Kanal ro'yxatga olindi: <b>{esc(title)}</b>\n"
-                "Endi /setcaption orqali shu kanal uchun izoh belgilashingiz mumkin.\n"
-                "✨ Postlar avtomatik yangi alifboga (ş ç ö ğ) o'tishi uchun /translit orqali "
-                "«Yangi alifbo» rejimini tanlang."
+                f"✅ Kanal ulandi: <b>{esc(title)}</b>\n\n"
+                "Kanalga tashlangan postlar qaysi yozuvga o'girilsin? 👇\n"
+                "(Keyinroq «📢 Kanalim» bo'limidan o'zgartirishingiz mumkin. "
+                "Izoh qo'shish uchun: /setcaption)"
             )
         else:
             text = (
@@ -348,11 +421,14 @@ async def on_my_chat_member(update: ChatMemberUpdated):
                 "kanaliga obuna bo'lishingiz kerak."
             )
 
+        if needs_subscription:
+            kb = SUBSCRIBE_KEYBOARD
+        elif can_edit:
+            kb = translit_keyboard(update.chat.id, back=False)
+        else:
+            kb = None
         try:
-            await bot.send_message(
-                owner_id, text,
-                reply_markup=SUBSCRIBE_KEYBOARD if needs_subscription else None,
-            )
+            await bot.send_message(owner_id, text, reply_markup=kb)
         except TelegramAPIError:
             logging.warning("owner_id=%s ga xabar yuborib bo'lmadi.", owner_id)
     elif status in ("left", "kicked", "member"):
@@ -389,6 +465,25 @@ async def _set_user_mode(message: Message, mode: str) -> None:
         f"✅ Rejim: <b>{USER_MODE_INFO[mode]}</b>\nEndi matn yuboring — o'girib beraman.",
         reply_markup=MENU_KB,
     )
+
+
+@dp.message(F.chat.type == "private", F.text == BTN_CHANNELS)
+@dp.message(Command("kanal", "kanallar"), F.chat.type == "private")
+async def btn_channels(message: Message, state: FSMContext):
+    if not await require_subscription_message(message):
+        return
+    await state.clear()
+    text, kb = channel_menu(message.from_user.id)
+    await message.answer(text, reply_markup=kb)
+
+
+@dp.callback_query(F.data == "chmenu")
+async def cb_channel_menu(callback: CallbackQuery):
+    if not await require_subscription_callback(callback):
+        return
+    text, kb = channel_menu(callback.from_user.id)
+    await callback.message.edit_text(text, reply_markup=kb)
+    await callback.answer()
 
 
 # Tugmalar va buyruqlar /setcaption holatidan OLDIN ro'yxatga olinadi,
@@ -735,17 +830,9 @@ async def cb_choose_translit_channel(callback: CallbackQuery):
     if not owned:
         return
     channel_id, title = owned
-    current = db.get_translit_mode(channel_id)
-    buttons = [
-        [InlineKeyboardButton(
-            text=("✅ " if key == current else "") + name,
-            callback_data=f"trlmode:{channel_id}:{key}",
-        )]
-        for key, (name, _fn) in TRANSLIT_MODES.items()
-    ]
     await callback.message.edit_text(
-        f"«{esc(title)}» uchun o'girish rejimini tanlang:",
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons),
+        f"«{esc(title)}» kanaliga tashlangan postlar qaysi yozuvga o'girilsin?",
+        reply_markup=translit_keyboard(channel_id),
     )
     await callback.answer()
 
@@ -764,9 +851,15 @@ async def cb_set_translit_mode(callback: CallbackQuery):
         return
     db.set_translit_mode(channel_id, mode)
     await callback.answer("Saqlandi")
+    if mode == "off":
+        note = "Endi bu kanaldagi postlar o'girilmaydi."
+    else:
+        note = "Endi bu kanalga tashlangan har bir yangi post avtomatik o'giriladi."
     await callback.message.edit_text(
-        f"✅ «{esc(title)}» uchun o'girish rejimi: {TRANSLIT_MODES[mode][0]}\n"
-        "Saqlangan izoh ham yangi rejim bo'yicha qo'shiladi."
+        f"✅ «{esc(title)}»: <b>{TRANSLIT_MODES[mode][0]}</b>\n{note}",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="⬅️ Kanallarim", callback_data="chmenu")],
+        ]),
     )
 
 
@@ -1055,19 +1148,20 @@ async def _edit_text(chat_id: int, message_id: int, text: str, link_preview_opti
 
 
 async def apply_text_post(message: Message) -> None:
-    """Faqat 'Yangi alifbo' rejimida: matnli postdagi eski harflar (lotin/kirill)
-    yangi alifboga o'zgartiriladi. Boshqa rejimlarda matnli postlarga tegilmaydi."""
+    """Matnli kanal postini kanal uchun tanlangan rejimda o'giradi
+    (Lotin→Kirill, Kirill→Lotin, Yangi alifbo...). 'O'chirilgan' bo'lsa tegilmaydi."""
     chat_id = message.chat.id
     if db.get_paused(chat_id) or not db.is_active(chat_id):
         return
-    if db.get_translit_mode(chat_id) != "new":
+    mode = db.get_translit_mode(chat_id)
+    if mode == "off":
         return
     if not await _owner_allowed(chat_id):
         return
 
     base = message.html_text or ""
     source = SKIP_TAG_RE.sub("", base).strip() if SKIP_TAG_RE.search(base) else base
-    new_text = transliterate(source, "new")
+    new_text = transliterate(source, mode)
     if new_text == base or not new_text.strip():
         return
     if plain_len(new_text) > MAX_MESSAGE_LEN:
@@ -1083,15 +1177,15 @@ async def apply_text_post(message: Message) -> None:
     logging.error("Matnli postni o'zgartirib bo'lmadi: chat_id=%s, xato=%s", chat_id, err)
     await notify_owner(
         chat_id,
-        f"⚠️ «{esc(db.get_channel_title(chat_id) or chat_id)}» kanalidagi postni yangi alifboga "
-        f"o'zgartirib bo'lmadi.\nSabab: <code>{esc(err)}</code>\n"
+        f"⚠️ «{esc(db.get_channel_title(chat_id) or chat_id)}» kanalidagi postni "
+        f"o'girib bo'lmadi.\nSabab: <code>{esc(err)}</code>\n"
         "Botda <b>\"Xabarlarni tahrirlash\" (Edit Messages)</b> huquqi yoqilganini tekshiring.",
     )
 
 
 @dp.channel_post(F.text)
 async def handle_channel_text(message: Message):
-    """Matnli kanal postlari (faqat Yangi alifbo rejimida o'zgartiriladi)."""
+    """Matnli kanal postlari — tanlangan rejim bo'yicha o'giriladi."""
     await apply_text_post(message)
 
 
@@ -1156,18 +1250,18 @@ async def apply_caption(chat_id: int, message_id: int, base_html: str, caption_r
 
 
 async def apply_convert_only(chat_id: int, message_id: int, base_html: str) -> None:
-    """Kanalda izoh belgilanmagan bo'lsa ham, 'Yangi alifbo' rejimida media
-    postning o'z matnini (kirill yoki eski lotin) yangi alifboga o'zgartiradi.
-    Boshqa rejimlarda izohsiz postlarga tegilmaydi."""
+    """Kanalda izoh belgilanmagan bo'lsa ham, media postning o'z matnini
+    kanal uchun tanlangan rejimda o'giradi. 'O'chirilgan' bo'lsa tegilmaydi."""
     if db.get_paused(chat_id) or not db.is_active(chat_id):
         return
-    if db.get_translit_mode(chat_id) != "new":
+    mode = db.get_translit_mode(chat_id)
+    if mode == "off":
         return
     if not await _owner_allowed(chat_id):
         return
 
     source = SKIP_TAG_RE.sub("", base_html).strip() if SKIP_TAG_RE.search(base_html) else base_html
-    new_caption = transliterate(source, "new")
+    new_caption = transliterate(source, mode)
     if new_caption == base_html:
         return
     if plain_len(new_caption) > MAX_CAPTION_LEN:
@@ -1180,8 +1274,8 @@ async def apply_convert_only(chat_id: int, message_id: int, base_html: str) -> N
     logging.error("Media matnini o'zgartirib bo'lmadi: chat_id=%s, xato=%s", chat_id, err)
     await notify_owner(
         chat_id,
-        f"⚠️ «{esc(db.get_channel_title(chat_id) or chat_id)}» kanalidagi postni yangi alifboga "
-        f"o'zgartirib bo'lmadi.\nSabab: <code>{esc(err)}</code>\n"
+        f"⚠️ «{esc(db.get_channel_title(chat_id) or chat_id)}» kanalidagi postni "
+        f"o'girib bo'lmadi.\nSabab: <code>{esc(err)}</code>\n"
         "Botda <b>\"Xabarlarni tahrirlash\" (Edit Messages)</b> huquqi yoqilganini tekshiring.",
     )
 
@@ -1232,7 +1326,7 @@ async def process_album(group_id: str) -> None:
     messages.sort(key=lambda m: m.message_id)
     caption_text = db.get_caption(chat_id)
     if not caption_text:
-        # Izoh yo'q: 'Yangi alifbo' rejimida albomning matnli elementlari o'zgartiriladi
+        # Izoh yo'q: albomning matnli elementlari tanlangan rejimda o'giriladi
         for m in messages:
             if (m.html_text or "").strip():
                 await apply_convert_only(chat_id, m.message_id, m.html_text or "")
@@ -1261,8 +1355,12 @@ async def main():
 
     # drop_pending_updates=False: bot o'chiq turganda tashlangan postlar
     # qayta ishga tushganda izohsiz qolib ketmasin
+    global BOT_USERNAME
+    BOT_USERNAME = (await bot.get_me()).username or ""
+
     await bot.delete_webhook(drop_pending_updates=False)
-    await dp.start_polling(bot)
+    # chat_member yangilanishlari sukut bo'yicha kelmaydi — aniq so'raymiz
+    await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
 
 
 if __name__ == "__main__":

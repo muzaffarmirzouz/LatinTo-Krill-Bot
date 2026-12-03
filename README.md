@@ -107,9 +107,31 @@ Bot avtomatik ravishda o'sha odamni kanalning egasi deb hisoblaydi (chunki
 aynan o'sha botni admin qilib qo'shgan) — boshqa hech kim (operator ham)
 o'sha kanalning izohini ko'ra yoki o'zgartira olmaydi.
 
-## 8. Buyruqlar
+## 8. «📢 Kanalim» bo'limi — kanal uchun avtomatik o'girish
+
+Istalgan foydalanuvchi o'z kanalini ulab, postlarni xohlagan yozuvga avtomatik
+o'girtirishi mumkin:
+
+1. Botda **📢 Kanalim** tugmasini (yoki `/kanal`) bosadi.
+2. **➕ Kanalga qo'shish** — Telegram kanal tanlash oynasini ochadi, bot
+   "Xabar yuborish" va "Xabarlarni tahrirlash" huquqlari bilan admin bo'ladi.
+3. Bot darhol egaga yozib, yozuv tanlash tugmalarini yuboradi: Lotin → Kirill,
+   Kirill → Lotin, Yangi alifbo, Yangi → Kirill, Yangi → Lotin, O'chirilgan.
+4. Shundan keyin kanalga tashlangan har bir yangi post (matnli, rasm, video,
+   albom — izohli yoki izohsiz) tanlangan yozuvga o'giriladi.
+
+Rejimni istalgan vaqtda **📢 Kanalim** → kanal nomi orqali o'zgartirish mumkin.
+
+**Majburiy obuna:** kanal egasi `REQUIRED_CHANNEL`dan chiqib ketsa, uning
+kanal(lar)ida bot ishlashni to'xtatadi va egaga "obuna bo'ling" deb yozadi;
+qayta obuna bo'lsa — yana ishlaydi. Chiqib ketishni **darhol** sezishi uchun
+botni majburiy kanalga **admin** qilib qo'ying (aks holda 5 daqiqagacha
+kechikish bilan aniqlanadi).
+
+## 9. Buyruqlar
 
 - `/start` yoki `/help` — botni tanishtirish va qo'llanma
+- `/kanal` (yoki «📢 Kanalim» tugmasi) — kanallar bo'limi
 - `/setcaption` — o'z kanallaringizdan birini tanlab, izoh belgilash
 - `/caption` — o'z kanallaringizdan birining joriy izohini ko'rish
 - `/clearcaption` — o'z kanallaringizdan birining avtomatik izohini to'xtatish
