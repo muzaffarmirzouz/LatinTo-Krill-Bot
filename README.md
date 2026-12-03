@@ -138,9 +138,12 @@ bo'ladi.
 ### ✍️ Imlo tuzatish (faqat operator kanallari)
 
 `ADMIN_IDS`dagi operator qo'shgan kanallarda **📢 Kanalim → kanal → ✍️ Imlo
-tuzatish** tugmasi chiqadi. Yoqilsa, har bir post (qaysi tilda bo'lsa ham)
-Claude API orqali imlo, tinish belgilari, gap boshidagi katta harf va bo'sh joy
-xatolaridan tozalanadi, keyin tanlangan yozuvga o'giriladi.
+tuzatish** tugmasi chiqadi. Yoqilsa, har bir post avval tanlangan yozuvga
+o'giriladi, so'ng **yakuniy matn** (qaysi tilda/yozuvda bo'lsa ham) Claude API
+orqali imlo, tinish belgilari, gap boshidagi katta harf va bo'sh joy xatolaridan
+tozalanadi. Kirillda rus klaviaturasi bilan tushib qolgan қ ғ ҳ ў harflari
+tiklanadi, o'zlashma so'zlar (цирк, акция) to'g'ri yoziladi. "O'chirilgan"
+rejimda yozuv o'zgarmaydi — lotin post lotinda, kirill kirillda tuzatiladi.
 
 - Railway Variables: `ANTHROPIC_API_KEY` (majburiy), `SPELL_MODEL`
   (ixtiyoriy, standart `claude-haiku-5-5`).

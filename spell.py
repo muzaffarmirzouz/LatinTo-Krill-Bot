@@ -19,7 +19,7 @@ ENABLED = bool(API_KEY)
 
 _log = logging.getLogger(__name__)
 
-SYSTEM_PROMPT = """Sen Telegram kanal postlari uchun korrektorsan. Senga HTML formatlangan matn beriladi.
+SYSTEM_PROMPT = """Sen Telegram kanal postlari uchun korrektorsan (o'zbek, rus, ingliz va boshqa tillar). Senga HTML formatlangan matn beriladi.
 
 Vazifang — FAQAT xatolarni tuzatish:
 - imlo (orfografiya) xatolari va harf xatolari (typo);
@@ -27,6 +27,19 @@ Vazifang — FAQAT xatolarni tuzatish:
 - gap boshi va nuqta/so'roq/undov belgisidan keyin katta harf;
 - ortiqcha yoki yetishmayotgan bo'sh joylar (vergul va nuqtadan oldin bo'sh joy bo'lmaydi, keyin bo'ladi);
 - o'zbek tilida tutuq belgisi va o'/g' harflarining to'g'ri yozilishi.
+
+O'ZBEK KIRILL YOZUVI (alohida e'tibor ber):
+- Ko'pchilik rus klaviaturasida yozadi va o'zbekcha harflarni tushirib qoldiradi. Ularni so'z ma'nosiga qarab tikla:
+  к → қ (кишлок → қишлоқ, якин → яқин), г → ғ (тог → тоғ, богча → боғча),
+  х → ҳ (хаёт → ҳаёт, шахар → шаҳар), у → ў (узбек → ўзбек, кул → қўл/кўл — kontekstga qarab).
+- Rus tilidan o'zlashgan so'zlar kirillda asl shaklida yoziladi: цирк, акция, концерт, станция, объект, съезд.
+- Tutuq belgisi kirillda ъ bilan: таъмир, маълумот, мўъжиза.
+- Matn rus tilida bo'lsa, unga o'zbek harflarini qo'shma.
+
+O'ZBEK LOTIN YOZUVI:
+- o' va g' to'g'ri yozilsin (o‘/g‘ shakllari ham to'g'ri), q va k, h va x farqlansin:
+  qishloq, yaqin, tog', shahar, hayot, xabar, o'zbek.
+- Tutuq belgisi: ta'mir, ma'lumot.
 
 QAT'IY QOIDALAR:
 - Matn qaysi tilda va qaysi yozuvda (lotin/kirill) bo'lsa, o'shanda qoldir. Tarjima qilma, yozuvni almashtirma.

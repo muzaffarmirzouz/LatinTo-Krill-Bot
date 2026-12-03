@@ -243,6 +243,12 @@ def spell_enabled(channel_id: int) -> bool:
     )
 
 
+async def convert_post(channel_id: int, html_text: str, mode: str) -> str:
+    """Avval tanlangan yozuvga o'giradi, so'ng (imlo yoqilgan bo'lsa) YAKUNIY
+    matnni tekshiradi — o'girishdan chiqqan xatolar ham tuzatiladi."""
+    return await fix_spelling(channel_id, transliterate(html_text, mode))
+
+
 async def fix_spelling(channel_id: int, html_text: str) -> str:
     """Imlo yoqilgan bo'lsa tuzatilgan matn, aks holda (yoki xatoda) asl matn."""
     if not html_text.strip() or not spell_enabled(channel_id):
@@ -944,7 +950,7 @@ async def on_forwarded_post(message: Message):
         await message.reply("Bu postda matn yo'q — o'zgartiradigan narsa yo'q.")
         return
 
-    new_text = transliterate(await fix_spelling(channel_id, base), mode)
+    new_text = await convert_post(channel_id, base, mode)
     if new_text == base:
         await message.reply("✔️ Bu post allaqachon to'g'ri — o'zgartirish kerak emas.")
         return
@@ -1271,7 +1277,7 @@ async def apply_text_post(message: Message) -> None:
 
     base = message.html_text or ""
     source = SKIP_TAG_RE.sub("", base).strip() if SKIP_TAG_RE.search(base) else base
-    new_text = transliterate(await fix_spelling(chat_id, source), mode)
+    new_text = await convert_post(chat_id, source, mode)
     if new_text == base or not new_text.strip():
         return
     if plain_len(new_text) > MAX_MESSAGE_LEN:
@@ -1306,18 +1312,17 @@ async def apply_caption(chat_id: int, message_id: int, base_html: str, caption_r
         return
 
     mode = db.get_translit_mode(chat_id)
-    base_html = await fix_spelling(chat_id, base_html)
 
     # #izohsiz — izoh qo'shilmaydi, faqat belgining o'zi o'chiriladi
     if SKIP_TAG_RE.search(base_html):
         stripped = SKIP_TAG_RE.sub("", base_html).strip()
-        new_caption = transliterate(stripped, mode).strip()
+        new_caption = (await convert_post(chat_id, stripped, mode)).strip()
         err = await _edit_caption(chat_id, message_id, new_caption)
         if err:
             logging.error("#izohsiz belgisini o'chirib bo'lmadi: chat_id=%s, xato=%s", chat_id, err)
         return
 
-    old = transliterate(base_html, mode).strip()
+    old = (await convert_post(chat_id, base_html, mode)).strip()
     cap = transliterate(caption_raw, mode).strip()
     if not cap:
         return
@@ -1372,7 +1377,7 @@ async def apply_convert_only(chat_id: int, message_id: int, base_html: str) -> N
         return
 
     source = SKIP_TAG_RE.sub("", base_html).strip() if SKIP_TAG_RE.search(base_html) else base_html
-    new_caption = transliterate(await fix_spelling(chat_id, source), mode)
+    new_caption = await convert_post(chat_id, source, mode)
     if new_caption == base_html:
         return
     if plain_len(new_caption) > MAX_CAPTION_LEN:
